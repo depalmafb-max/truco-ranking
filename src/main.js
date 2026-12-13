@@ -1,12 +1,15 @@
 import { db } from './firebase.js'
 import {
-  collection, doc, addDoc, deleteDoc, updateDoc, setDoc,
+  collection, doc, addDoc, deleteDoc, setDoc,
   onSnapshot, query, orderBy
 } from 'firebase/firestore'
 
 let partidos = [], sedes = [], playerColorMap = {}, colorIndex = 0
 let menSeg = 'total', rankSeg = 'total'
+let rankSort = {key:'score', dir:'desc'}
 let unsubPartidos = null, unsubSedes = null
+
+const FP_PORCENTAJE = 0.25
 
 const PLAYER_COLORS = [
   {bg:'#E6F1FB',text:'#0C447C'},{bg:'#EAF3DE',text:'#27500A'},
@@ -20,6 +23,7 @@ const MOD_ICONS = {1:'🥇', 2:'🥈', 3:'🥉'}
 
 function getPlayerColor(n){if(!playerColorMap[n]){playerColorMap[n]=PLAYER_COLORS[colorIndex%PLAYER_COLORS.length];colorIndex++;}return playerColorMap[n];}
 function avatarHTML(name,size=30){const c=getPlayerColor(name);const ini=name.split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase();return`<div class="avatar" style="width:${size}px;height:${size}px;background:${c.bg};color:${c.text}">${ini}</div>`;}
+function escAttr(s){return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}
 function showSave(){const el=document.getElementById('save-ind');el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2000);}
 function setOnline(v){document.getElementById('conn-dot').className='conn-dot'+(v?' online':'');document.getElementById('conn-label').textContent=v?'En línea':'Sin conexión';}
 
@@ -38,11 +42,13 @@ function populateSedeSelects(){
 
 function init(){
   document.getElementById('fecha').value=new Date().toISOString().split('T')[0]
+
   unsubSedes = onSnapshot(collection(db,'sedes'),(snap)=>{
     sedes=snap.docs.map(d=>({id:d.id,...d.data()}))
     sedes.sort((a,b)=>a.nombre.localeCompare(b.nombre))
     populateSedeSelects()
   },(e)=>{ console.error(e); setOnline(false) })
+
   unsubPartidos = onSnapshot(
     query(collection(db,'partidos'), orderBy('id','asc')),
     (snap)=>{
@@ -253,24 +259,55 @@ function calcStats(fp){
   return stats
 }
 
-function calcRanking(stats){
+// Factor de presencia: 100% desde el 25% de los partidos totales (del conjunto que se está viendo);
+// por debajo de ese umbral es proporcional: partidos jugados / umbral.
+function calcRanking(stats,fp){
   const names=Object.keys(stats);if(!names.length)return[]
-  const avg=names.reduce((s,n)=>s+stats[n].jugados,0)/names.length
+  const umbral=(fp?fp.length:0)*FP_PORCENTAJE
   const rows=names.map(name=>{
     const{jugados,ganados,perdidos}=stats[name]
     const wr=jugados>0?ganados/jugados:0
-    const factor=jugados>=avg?1:(avg>0?jugados/avg:0)
+    const factor=umbral<=0?1:Math.min(1,jugados/umbral)
     return{name,jugados,ganados,perdidos,winRate:wr,factor,score:wr*factor}
   })
   rows.sort((a,b)=>{if(Math.abs(b.score-a.score)>0.0001)return b.score-a.score;if(b.ganados!==a.ganados)return b.ganados-a.ganados;return a.perdidos-b.perdidos})
   return rows
 }
 
-function rankingTable(ranking){
+function rankOf(fp){return calcRanking(calcStats(fp),fp)}
+
+window.sortRanking=function(key){
+  if(rankSort.key===key){rankSort.dir=rankSort.dir==='desc'?'asc':'desc'}
+  else{rankSort={key:key,dir:'desc'}}
+  renderRanking()
+}
+
+window.verJugador=function(name){
+  const sedeRank=document.getElementById('rank-sede').value
+  showTab('jugadores')
+  document.getElementById('jug-sede').value=sedeRank
+  document.getElementById('jugador-select').value=name
+  renderJugador()
+  window.scrollTo({top:0,behavior:'smooth'})
+}
+
+function rankingTable(ranking,interactive){
   if(!ranking.length)return'<div class="empty-state">No hay datos.</div>'
-  return`<table><thead><tr><th>#</th><th>Jugador</th><th>PJ</th><th>PG</th><th>PP</th><th>% Vic.</th><th>Factor</th><th>Puntuación</th></tr></thead><tbody>${ranking.map((r,i)=>{
-    const m=i===0?'🥇':i===1?'🥈':i===2?'🥉':`<span style="color:#64748b">${i+1}</span>`
-    return`<tr><td>${m}</td><td><div class="player-row">${avatarHTML(r.name)}${r.name}</div></td><td>${r.jugados}</td><td>${r.ganados}</td><td>${r.perdidos}</td><td>${(r.winRate*100).toFixed(0)}%</td><td>${(r.factor*100).toFixed(0)}%</td><td><strong>${(r.score*100).toFixed(1)}</strong></td></tr>`
+  const rows=ranking.map((r,i)=>({...r,pos:i+1}))
+  if(interactive){
+    const field={score:'score',jugados:'jugados',ganados:'ganados',perdidos:'perdidos',fp:'factor'}[rankSort.key]||'score'
+    const mult=rankSort.dir==='desc'?-1:1
+    rows.sort((a,b)=>{const d=(a[field]-b[field])*mult;return Math.abs(d)>0.0001?d:a.pos-b.pos})
+  }
+  const th=(key,label,title)=>interactive
+    ?`<th class="sortable${rankSort.key===key?' sorted':''}" title="${title}" onclick="sortRanking('${key}')">${label}${rankSort.key===key?(rankSort.dir==='desc'?' ▼':' ▲'):''}</th>`
+    :`<th title="${title}">${label}</th>`
+  return`<table><thead><tr><th>#</th><th>Jugador</th>${th('jugados','PJ','Partidos jugados')}${th('ganados','PG','Partidos ganados')}${th('perdidos','PP','Partidos perdidos')}<th>% Vic.</th>${th('fp','FP','Factor de presencia')}${th('score','Puntuación','Puntuación')}</tr></thead><tbody>${rows.map(r=>{
+    const m=r.pos===1?'🥇':r.pos===2?'🥈':r.pos===3?'🥉':`<span style="color:#64748b">${r.pos}</span>`
+    const nameCell=interactive
+      ?`<div class="player-row player-link" data-name="${escAttr(r.name)}" onclick="verJugador(this.dataset.name)">${avatarHTML(r.name)}${r.name}</div>`
+      :`<div class="player-row">${avatarHTML(r.name)}${r.name}</div>`
+    return`<tr><td>${m}</td><td>${nameCell}</td><td>${r.jugados}</td><td>${r.ganados}</td><td>${r.perdidos}</td><td>${(r.winRate*100).toFixed(0)}%</td><td>${(r.factor*100).toFixed(0)}%</td><td><strong>${(r.score*100).toFixed(1)}</strong></td></tr>`
   }).join('')}</tbody></table>`
 }
 
@@ -286,10 +323,12 @@ function renderRanking(){
   if(rankSeg!=='total') fp=fp.filter(p=>String(p.modalidad)===rankSeg)
   const label=rankSeg==='total'?'Total':rankSeg+'v'+rankSeg
   document.getElementById('rank-table-title').textContent='Ranking general — '+label
-  const stats=calcStats(fp);const ranking=calcRanking(stats);const players=Object.keys(stats)
-  const avg=players.length>0?players.reduce((s,n)=>s+stats[n].jugados,0)/players.length:0
-  document.getElementById('gen-metrics').innerHTML=`<div class="metric"><div class="metric-label">Partidos</div><div class="metric-value">${fp.length}</div></div><div class="metric"><div class="metric-label">Jugadores</div><div class="metric-value">${players.length}</div></div><div class="metric"><div class="metric-label">Promedio PJ</div><div class="metric-value">${avg.toFixed(1)}</div></div>`
-  document.getElementById('gen-ranking-table').innerHTML=rankingTable(ranking)
+  const stats=calcStats(fp);const ranking=calcRanking(stats,fp);const players=Object.keys(stats)
+  const minPJ=Math.ceil(fp.length*FP_PORCENTAJE)
+  document.getElementById('gen-metrics').innerHTML=`<div class="metric"><div class="metric-label">Partidos</div><div class="metric-value">${fp.length}</div></div><div class="metric"><div class="metric-label">Jugadores</div><div class="metric-value">${players.length}</div></div><div class="metric"><div class="metric-label">PJ para FP 100%</div><div class="metric-value">${minPJ}</div></div>`
+  const desc=document.getElementById('rank-desc')
+  if(desc) desc.textContent='Puntuación = (PG/PJ) × FP. El FP es 100% desde '+minPJ+' partidos jugados (25% de los '+fp.length+' partidos totales) y por debajo es proporcional. Tocá PJ, PG, PP, FP o Puntuación para ordenar (otro toque invierte el orden) y tocá un jugador para ver su ficha.'
+  document.getElementById('gen-ranking-table').innerHTML=rankingTable(ranking,true)
 }
 
 function calcPairStats(fp){
@@ -358,9 +397,9 @@ function renderMensual(){
   if(menSeg!=='total') fp=fp.filter(p=>String(p.modalidad)===menSeg)
   const label=menSeg==='total'?'Total':menSeg+'v'+menSeg
   document.getElementById('men-table-title').textContent='Ranking mensual — '+label
-  const stats=calcStats(fp);const ranking=calcRanking(stats);const keys=Object.keys(stats)
-  const avg=keys.length>0?keys.reduce((s,n)=>s+stats[n].jugados,0)/keys.length:0
-  document.getElementById('men-metrics').innerHTML=`<div class="metric"><div class="metric-label">Partidos</div><div class="metric-value">${fp.length}</div></div><div class="metric"><div class="metric-label">Jugadores</div><div class="metric-value">${keys.length}</div></div><div class="metric"><div class="metric-label">Promedio PJ</div><div class="metric-value">${avg.toFixed(1)}</div></div>`
+  const stats=calcStats(fp);const ranking=calcRanking(stats,fp);const keys=Object.keys(stats)
+  const minPJ=Math.ceil(fp.length*FP_PORCENTAJE)
+  document.getElementById('men-metrics').innerHTML=`<div class="metric"><div class="metric-label">Partidos</div><div class="metric-value">${fp.length}</div></div><div class="metric"><div class="metric-label">Jugadores</div><div class="metric-value">${keys.length}</div></div><div class="metric"><div class="metric-label">PJ para FP 100%</div><div class="metric-value">${minPJ}</div></div>`
   document.getElementById('men-ranking-table').innerHTML=rankingTable(ranking)
 }
 
@@ -403,9 +442,9 @@ function buildMedallero(sede){
     const fp=filterBySede(partidos.filter(p=>p.fecha&&p.fecha.startsWith(mes)),sede)
     if(!fp.length)return
     const stats=calcStats(fp)
-    getPodio(calcRanking(stats)).forEach(({pos,grupo})=>{grupo.forEach(r=>{if(!med[r.name])med[r.name]=blank();if(pos===1)med[r.name].corona++;else if(pos===2)med[r.name].copaplata++;else if(pos===3)med[r.name].copabronze++;})})
-    getPodio(calcRanking(calcStats(fp.filter(p=>p.modalidad===2)))).forEach(({pos,grupo})=>{grupo.forEach(r=>{if(!med[r.name])med[r.name]=blank();if(pos===1)med[r.name].oro2++;else if(pos===2)med[r.name].plata2++;else if(pos===3)med[r.name].bronce2++;})})
-    getPodio(calcRanking(calcStats(fp.filter(p=>p.modalidad===3)))).forEach(({pos,grupo})=>{grupo.forEach(r=>{if(!med[r.name])med[r.name]=blank();if(pos===1)med[r.name].oro3++;else if(pos===2)med[r.name].plata3++;else if(pos===3)med[r.name].bronce3++;})})
+    getPodio(calcRanking(stats,fp)).forEach(({pos,grupo})=>{grupo.forEach(r=>{if(!med[r.name])med[r.name]=blank();if(pos===1)med[r.name].corona++;else if(pos===2)med[r.name].copaplata++;else if(pos===3)med[r.name].copabronze++;})})
+    getPodio(rankOf(fp.filter(p=>p.modalidad===2))).forEach(({pos,grupo})=>{grupo.forEach(r=>{if(!med[r.name])med[r.name]=blank();if(pos===1)med[r.name].oro2++;else if(pos===2)med[r.name].plata2++;else if(pos===3)med[r.name].bronce2++;})})
+    getPodio(rankOf(fp.filter(p=>p.modalidad===3))).forEach(({pos,grupo})=>{grupo.forEach(r=>{if(!med[r.name])med[r.name]=blank();if(pos===1)med[r.name].oro3++;else if(pos===2)med[r.name].plata3++;else if(pos===3)med[r.name].bronce3++;})})
     const{cabra,abono,aprendiz}=getMesTitulos(stats)
     cabra.forEach(n=>{if(!med[n])med[n]=blank();med[n].cabra++})
     abono.forEach(n=>{if(!med[n])med[n]=blank();med[n].abono++})
@@ -454,9 +493,9 @@ function renderGanadores(){
     const fpMes=filterBySede(partidos.filter(p=>p.fecha&&p.fecha.startsWith(mes)),sede)
     if(!fpMes.length)return
     const stats=calcStats(fpMes)
-    const rT=calcRanking(stats)
-    const r2=calcRanking(calcStats(fpMes.filter(p=>p.modalidad===2)))
-    const r3=calcRanking(calcStats(fpMes.filter(p=>p.modalidad===3)))
+    const rT=calcRanking(stats,fpMes)
+    const r2=rankOf(fpMes.filter(p=>p.modalidad===2))
+    const r3=rankOf(fpMes.filter(p=>p.modalidad===3))
     html+=`<div class="mes-bloque"><div class="mes-bloque-header">${mes}</div><div class="mes-bloque-body"><div class="section-title" style="margin-bottom:10px">Podio</div><div class="ganadores-grid"><div class="ganadores-col"><div class="ganadores-col-title" style="color:#185FA5">2 vs 2 🥇🥈🥉</div>${podioHTML(getPodio(r2),MOD_ICONS)}</div><div class="ganadores-col"><div class="ganadores-col-title" style="color:#993C1D">3 vs 3 🥇🥈🥉</div>${podioHTML(getPodio(r3),MOD_ICONS)}</div><div class="ganadores-col"><div class="ganadores-col-title" style="color:#0C447C">Total 👑🏅🎖️</div>${podioHTML(getPodio(rT),TOT_ICONS)}</div></div><div class="section-title" style="margin-bottom:8px;margin-top:4px">Títulos</div>${titulosHTML(stats)}</div></div>`
   })
   div.innerHTML=html
@@ -468,10 +507,10 @@ function renderSedes(){
   let html=''
   sedes.forEach(sede=>{
     const fp=partidos.filter(p=>p.sede===sede.nombre)
-    const stats=calcStats(fp);const ranking=calcRanking(stats)
+    const stats=calcStats(fp);const ranking=calcRanking(stats,fp)
     const players=Object.keys(stats).length
-    const avg=players>0?Object.values(stats).reduce((s,v)=>s+v.jugados,0)/players:0
-    html+=`<div class="sede-card"><div class="sede-card-header"><span>${sede.nombre}</span><span style="font-size:13px;opacity:.85">${fp.length} partidos · ${players} jugadores</span></div><div class="sede-card-body"><div class="metric-grid" style="margin-bottom:12px"><div class="metric"><div class="metric-label">Partidos</div><div class="metric-value">${fp.length}</div></div><div class="metric"><div class="metric-label">Jugadores</div><div class="metric-value">${players}</div></div><div class="metric"><div class="metric-label">Promedio PJ</div><div class="metric-value">${avg.toFixed(1)}</div></div></div>${rankingTable(ranking)}</div></div>`
+    const minPJ=Math.ceil(fp.length*FP_PORCENTAJE)
+    html+=`<div class="sede-card"><div class="sede-card-header"><span>${sede.nombre}</span><span style="font-size:13px;opacity:.85">${fp.length} partidos · ${players} jugadores</span></div><div class="sede-card-body"><div class="metric-grid" style="margin-bottom:12px"><div class="metric"><div class="metric-label">Partidos</div><div class="metric-value">${fp.length}</div></div><div class="metric"><div class="metric-label">Jugadores</div><div class="metric-value">${players}</div></div><div class="metric"><div class="metric-label">PJ para FP 100%</div><div class="metric-value">${minPJ}</div></div></div>${rankingTable(ranking)}</div></div>`
   })
   div.innerHTML=html
 }
@@ -498,9 +537,9 @@ function getPlayerMedals(playerName,sede){
     if(!fpAll.length)return
     const stats=calcStats(fpAll)
     let totSym='',mod2Sym='',mod3Sym=''
-    getPodio(calcRanking(stats)).forEach(({pos,grupo})=>{if(grupo.some(r=>r.name===playerName)){totSym=TOT_ICONS[pos]||'';if(pos===1)res.corona++;else if(pos===2)res.copaplata++;else if(pos===3)res.copabronze++}})
-    getPodio(calcRanking(calcStats(fpAll.filter(p=>p.modalidad===2)))).forEach(({pos,grupo})=>{if(grupo.some(r=>r.name===playerName)){mod2Sym=MOD_ICONS[pos]||'';if(pos===1)res.oro2++;else if(pos===2)res.plata2++;else if(pos===3)res.bronce2++}})
-    getPodio(calcRanking(calcStats(fpAll.filter(p=>p.modalidad===3)))).forEach(({pos,grupo})=>{if(grupo.some(r=>r.name===playerName)){mod3Sym=MOD_ICONS[pos]||'';if(pos===1)res.oro3++;else if(pos===2)res.plata3++;else if(pos===3)res.bronce3++}})
+    getPodio(calcRanking(stats,fpAll)).forEach(({pos,grupo})=>{if(grupo.some(r=>r.name===playerName)){totSym=TOT_ICONS[pos]||'';if(pos===1)res.corona++;else if(pos===2)res.copaplata++;else if(pos===3)res.copabronze++}})
+    getPodio(rankOf(fpAll.filter(p=>p.modalidad===2))).forEach(({pos,grupo})=>{if(grupo.some(r=>r.name===playerName)){mod2Sym=MOD_ICONS[pos]||'';if(pos===1)res.oro2++;else if(pos===2)res.plata2++;else if(pos===3)res.bronce2++}})
+    getPodio(rankOf(fpAll.filter(p=>p.modalidad===3))).forEach(({pos,grupo})=>{if(grupo.some(r=>r.name===playerName)){mod3Sym=MOD_ICONS[pos]||'';if(pos===1)res.oro3++;else if(pos===2)res.plata3++;else if(pos===3)res.bronce3++}})
     const{cabra,abono,aprendiz}=getMesTitulos(stats)
     const premios=[]
     if(cabra.includes(playerName)){res.cabra++;premios.push('🐐 Modo Cabra')}
