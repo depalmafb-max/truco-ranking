@@ -104,6 +104,11 @@ tr.row-lose:hover td{background:#fee2e2}
 .sede-card{border:1px solid #e2e8f0;border-radius:12px;margin-bottom:1.5rem;overflow:hidden}
 .sede-card-header{background:#185FA5;color:#fff;padding:.75rem 1.25rem;font-size:15px;font-weight:500;display:flex;justify-content:space-between;align-items:center}
 .sede-card-body{padding:1rem 1.25rem}
+.player-link{cursor:pointer}
+.player-link:hover{color:#0C447C;text-decoration:underline}
+th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
+th.sortable:hover{color:#0C447C}
+th.sorted{color:#0C447C}
 @media(max-width:600px){.ganadores-grid{grid-template-columns:1fr}.players-grid{grid-template-columns:1fr}}
 </style>
 </head>
@@ -167,7 +172,7 @@ tr.row-lose:hover td{background:#fee2e2}
       </div>
       <div class="filter-row"><div class="form-group"><label>Sede</label><select id="rank-sede" onchange="renderRanking()" style="margin-top:4px;width:160px"><option value="">Todas</option></select></div></div>
       <div class="metric-grid" id="gen-metrics"></div>
-      <div class="card"><div class="section-title" id="rank-table-title">Ranking general — Total</div><p style="font-size:12px;color:#64748b;margin-bottom:10px">Puntuación = (PG/PJ) × factor de presencia.</p><div class="table-wrap" id="gen-ranking-table"></div></div>
+      <div class="card"><div class="section-title" id="rank-table-title">Ranking general — Total</div><p id="rank-desc" style="font-size:12px;color:#64748b;margin-bottom:10px"></p><div class="table-wrap" id="gen-ranking-table"></div></div>
     </div>
 
     <div id="sec-mensual" class="section">
