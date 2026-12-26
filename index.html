@@ -104,6 +104,10 @@ tr.row-lose:hover td{background:#fee2e2}
 .sede-card{border:1px solid #e2e8f0;border-radius:12px;margin-bottom:1.5rem;overflow:hidden}
 .sede-card-header{background:#185FA5;color:#fff;padding:.75rem 1.25rem;font-size:15px;font-weight:500;display:flex;justify-content:space-between;align-items:center}
 .sede-card-body{padding:1rem 1.25rem}
+.seg-row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:1rem}
+.seg-row .seg-tabs{margin-bottom:0}
+.seg-sep{width:1px;height:22px;background:#cbd5e1}
+.seg-sep:first-child{display:none}
 .player-link{cursor:pointer}
 .player-link:hover{color:#0C447C;text-decoration:underline}
 th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
@@ -132,15 +136,15 @@ th.sorted{color:#0C447C}
 
   <div id="main-content" style="display:none">
     <div class="tabs">
-      <button class="tab active" onclick="showTab('cargar')">+ Cargar</button>
-      <button class="tab" onclick="showTab('ranking')">Ranking</button>
-      <button class="tab" onclick="showTab('mensual')">Mensual</button>
-      <button class="tab" onclick="showTab('ganadores')">Ganadores</button>
-      <button class="tab" onclick="showTab('sedes')">Sedes</button>
-      <button class="tab" onclick="showTab('historial')">Historial</button>
-      <button class="tab" onclick="showTab('jugadores')">Por jugador</button>
-      <button class="tab" onclick="showTab('parejas')">Por pareja</button>
-      <button class="tab" onclick="showTab('rankingparejas')">Ranking parejas</button>
+      <button class="tab active" data-tab="cargar" onclick="showTab('cargar')">+ Cargar</button>
+      <button class="tab" data-tab="ranking" onclick="showTab('ranking')">Ranking</button>
+      <button class="tab" data-tab="historico" onclick="showTab('historico')">Ranking histórico</button>
+      <button class="tab" data-tab="mensual" onclick="showTab('mensual')">Mensual</button>
+      <button class="tab" data-tab="ganadores" onclick="showTab('ganadores')">Ganadores</button>
+      <button class="tab" data-tab="sedes" onclick="showTab('sedes')">Sedes</button>
+      <button class="tab" data-tab="historial" onclick="showTab('historial')">Historial</button>
+      <button class="tab" data-tab="jugadores" onclick="showTab('jugadores')">Por jugador</button>
+      <button class="tab" data-tab="parejas" onclick="showTab('parejas')">Por pareja</button>
     </div>
 
     <div id="sec-cargar" class="section active">
@@ -165,14 +169,31 @@ th.sorted{color:#0C447C}
     </div>
 
     <div id="sec-ranking" class="section">
-      <div class="seg-tabs" id="rank-seg">
-        <button class="seg-tab active" onclick="setRankSeg('total')">Total</button>
-        <button class="seg-tab" onclick="setRankSeg('2')">2 vs 2</button>
-        <button class="seg-tab" onclick="setRankSeg('3')">3 vs 3</button>
+      <div class="seg-row">
+        <div class="seg-tabs" id="rank-years"></div>
+        <div class="seg-sep"></div>
+        <div class="seg-tabs" id="rank-seg">
+          <button class="seg-tab active" onclick="setRankSeg('anio','total')">Total</button>
+          <button class="seg-tab" onclick="setRankSeg('anio','2')">2 vs 2</button>
+          <button class="seg-tab" onclick="setRankSeg('anio','3')">3 vs 3</button>
+        </div>
       </div>
-      <div class="filter-row"><div class="form-group"><label>Sede</label><select id="rank-sede" onchange="renderRanking()" style="margin-top:4px;width:160px"><option value="">Todas</option></select></div></div>
+      <div class="filter-row"><div class="form-group"><label>Sede</label><select id="rank-sede" onchange="renderRanking('anio')" style="margin-top:4px;width:160px"><option value="">Todas</option></select></div></div>
       <div class="metric-grid" id="gen-metrics"></div>
-      <div class="card"><div class="section-title" id="rank-table-title">Ranking general — Total</div><p id="rank-desc" style="font-size:12px;color:#64748b;margin-bottom:10px"></p><div class="table-wrap" id="gen-ranking-table"></div></div>
+      <div class="card"><div class="section-title" id="rank-table-title">Ranking</div><p id="rank-desc" style="font-size:12px;color:#64748b;margin-bottom:10px"></p><div class="table-wrap" id="gen-ranking-table"></div></div>
+    </div>
+
+    <div id="sec-historico" class="section">
+      <div class="seg-row">
+        <div class="seg-tabs" id="hrank-seg">
+          <button class="seg-tab active" onclick="setRankSeg('historico','total')">Total</button>
+          <button class="seg-tab" onclick="setRankSeg('historico','2')">2 vs 2</button>
+          <button class="seg-tab" onclick="setRankSeg('historico','3')">3 vs 3</button>
+        </div>
+      </div>
+      <div class="filter-row"><div class="form-group"><label>Sede</label><select id="hrank-sede" onchange="renderRanking('historico')" style="margin-top:4px;width:160px"><option value="">Todas</option></select></div></div>
+      <div class="metric-grid" id="hgen-metrics"></div>
+      <div class="card"><div class="section-title" id="hrank-table-title">Ranking histórico</div><p id="hrank-desc" style="font-size:12px;color:#64748b;margin-bottom:10px"></p><div class="table-wrap" id="hgen-ranking-table"></div></div>
     </div>
 
     <div id="sec-mensual" class="section">
@@ -211,21 +232,12 @@ th.sorted{color:#0C447C}
 
     <div id="sec-parejas" class="section">
       <div class="card">
-        <div class="section-title">Buscar rendimiento por pareja</div>
-        <div style="margin-bottom:12px"><label>Tamaño de pareja</label><select id="pair-size" onchange="updatePairSelectors()" style="margin-top:4px;width:130px"><option value="2">Pareja de 2</option><option value="3">Trío de 3</option></select></div>
+        <div class="section-title">Rendimiento de una pareja</div>
+        <p style="font-size:12px;color:#64748b;margin-bottom:10px">Elegí dos jugadores. Se cuentan todos los partidos en los que jugaron en el mismo equipo, tanto 2 vs 2 como 3 vs 3.</p>
         <div id="pair-selectors" class="pair-selector"></div>
         <button class="btn btn-primary" onclick="buscarPareja()">Ver estadísticas</button>
       </div>
       <div id="pareja-stats"></div>
-    </div>
-
-    <div id="sec-rankingparejas" class="section">
-      <div class="filter-row">
-        <div class="form-group"><label>Sede</label><select id="rankpar-sede" onchange="renderRankingParejas()" style="margin-top:4px;width:160px"><option value="">Todas</option></select></div>
-        <div class="form-group"><label>Modalidad</label><select id="rankpar-mod" onchange="renderRankingParejas()" style="margin-top:4px;width:130px"><option value="">Todas</option><option value="2">2 vs 2</option><option value="3">3 vs 3</option></select></div>
-      </div>
-      <div class="metric-grid" id="rankpar-metrics"></div>
-      <div class="card"><div class="section-title">Ranking de parejas</div><p style="font-size:12px;color:#64748b;margin-bottom:10px">Puntuación = (PG/PJ) × factor de presencia.</p><div class="table-wrap" id="rankpar-table"></div></div>
     </div>
   </div>
 </div>
