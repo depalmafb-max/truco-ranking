@@ -139,6 +139,7 @@ th.sorted{color:#0C447C}
       <button class="tab active" data-tab="cargar" onclick="showTab('cargar')">+ Cargar</button>
       <button class="tab" data-tab="ranking" onclick="showTab('ranking')">Ranking</button>
       <button class="tab" data-tab="historico" onclick="showTab('historico')">Ranking histórico</button>
+      <button class="tab" data-tab="elo" onclick="showTab('elo')">ELO</button>
       <button class="tab" data-tab="mensual" onclick="showTab('mensual')">Mensual</button>
       <button class="tab" data-tab="ganadores" onclick="showTab('ganadores')">Ganadores</button>
       <button class="tab" data-tab="sedes" onclick="showTab('sedes')">Sedes</button>
@@ -194,6 +195,12 @@ th.sorted{color:#0C447C}
       <div class="filter-row"><div class="form-group"><label>Sede</label><select id="hrank-sede" onchange="renderRanking('historico')" style="margin-top:4px;width:160px"><option value="">Todas</option></select></div></div>
       <div class="metric-grid" id="hgen-metrics"></div>
       <div class="card"><div class="section-title" id="hrank-table-title">Ranking histórico</div><p id="hrank-desc" style="font-size:12px;color:#64748b;margin-bottom:10px"></p><div class="table-wrap" id="hgen-ranking-table"></div></div>
+    </div>
+
+    <div id="sec-elo" class="section">
+      <div class="seg-row"><div class="seg-tabs" id="elo-years"></div></div>
+      <div class="metric-grid" id="elo-metrics"></div>
+      <div class="card"><div class="section-title" id="elo-title">Ranking ELO</div><p id="elo-desc" style="font-size:12px;color:#64748b;margin-bottom:10px"></p><div class="table-wrap" id="elo-table"></div></div>
     </div>
 
     <div id="sec-mensual" class="section">
