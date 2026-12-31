@@ -74,7 +74,7 @@ function init(){
 function renderTab(id,fromRefresh){
   if(id==='ranking') renderRanking('anio')
   if(id==='historico') renderRanking('historico')
-  if(id==='elo') renderElo()
+  if(id==='rivalidades') renderRivalidades()
   if(id==='mensual') renderMensual()
   if(id==='ganadores') renderGanadores()
   if(id==='sedes') renderSedes()
@@ -310,6 +310,7 @@ function galardonesTexto(name,med,alcance){
   const lines=[name+' — galardones '+alcance]
   const m=med[name]
   if(m){
+    ;(m.anual||[]).slice().sort((a,b)=>b.year-a.year).forEach(a=>lines.push(({1:'👑 Campeón ',2:'🥈 Subcampeón ',3:'🥉 Tercer puesto '})[a.pos]+a.year))
     const tot=[],mod=[]
     if(m.corona)tot.push('👑×'+m.corona)
     if(m.copaplata)tot.push('🏅×'+m.copaplata)
@@ -328,7 +329,7 @@ function galardonesTexto(name,med,alcance){
   return lines.join('\n')
 }
 
-function rankingTable(ranking,ctx,med,alcance){
+function rankingTable(ranking,ctx,med,alcance,anual){
   if(!ranking.length)return'<div class="empty-state">No hay datos.</div>'
   const interactive=!!ctx
   const st=interactive?sortState[ctx]:null
@@ -342,12 +343,14 @@ function rankingTable(ranking,ctx,med,alcance){
     ?`<th class="sortable${st.key===key?' sorted':''}" title="${title}" onclick="sortRanking('${ctx}','${key}')">${label}${st.key===key?(st.dir==='desc'?' ▼':' ▲'):''}</th>`
     :`<th title="${title}">${label}</th>`
   return`<table><thead><tr><th>#</th><th>Jugador</th>${th('jugados','PJ','Partidos jugados')}${th('ganados','PG','Partidos ganados')}${th('perdidos','PP','Partidos perdidos')}${th('winrate','% Vic.','Porcentaje de victorias')}${th('fp','FP','Factor de presencia')}${th('score','Puntuación','Puntuación')}</tr></thead><tbody>${rows.map(r=>{
-    const m=r.pos===1?'🥇':r.pos===2?'🥈':r.pos===3?'🥉':`<span style="color:#64748b">${r.pos}</span>`
+    const ap=anual?anual[r.name]:0
+    const m=ap?({1:'👑',2:'🥈',3:'🥉'})[ap]:r.pos===1?'🥇':r.pos===2?'🥈':r.pos===3?'🥉':`<span style="color:#64748b">${r.pos}</span>`
+    const rowCls=ap===1?' class="row-oro"':ap===2?' class="row-plata"':ap===3?' class="row-bronce"':''
     const tip=interactive?escAttr(galardonesTexto(r.name,med||{},alcance||'')).replace(/\n/g,'&#10;'):''
     const nameCell=interactive
       ?`<div class="player-row player-link" data-name="${escAttr(r.name)}" data-ctx="${ctx}" title="${tip}" onclick="verJugador(this.dataset.name,this.dataset.ctx)">${avatarHTML(r.name)}${r.name}</div>`
       :`<div class="player-row">${avatarHTML(r.name)}${r.name}</div>`
-    return`<tr><td>${m}</td><td>${nameCell}</td><td>${r.jugados}</td><td>${r.ganados}</td><td>${r.perdidos}</td><td>${(r.winRate*100).toFixed(0)}%</td><td>${(r.factor*100).toFixed(0)}%</td><td><strong>${(r.score*100).toFixed(1)}</strong></td></tr>`
+    return`<tr${rowCls}><td>${m}</td><td>${nameCell}</td><td>${r.jugados}</td><td>${r.ganados}</td><td>${r.perdidos}</td><td>${(r.winRate*100).toFixed(0)}%</td><td>${(r.factor*100).toFixed(0)}%</td><td><strong>${(r.score*100).toFixed(1)}</strong></td></tr>`
   }).join('')}</tbody></table>`
 }
 
@@ -373,89 +376,102 @@ function renderRanking(ctx){
   const stats=calcStats(fp);const ranking=calcRanking(stats,fp);const players=Object.keys(stats)
   const minPJ=Math.ceil(fp.length*FP_PORCENTAJE)
   document.getElementById(c.metrics).innerHTML=`<div class="metric"><div class="metric-label">Partidos</div><div class="metric-value">${fp.length}</div></div><div class="metric"><div class="metric-label">Jugadores</div><div class="metric-value">${players.length}</div></div><div class="metric"><div class="metric-label">PJ para FP 100%</div><div class="metric-value">${minPJ}</div></div>`
+  let anualMap=null
+  if(ctx==='anio'&&seg==='total'&&anioCerrado(rankYear)){
+    anualMap={}
+    getPodio(ranking).forEach(({pos,grupo})=>grupo.forEach(r=>{anualMap[r.name]=pos}))
+  }
   const desc=document.getElementById(c.desc)
   if(desc) desc.textContent='Puntuación = (PG/PJ) × FP. El FP es 100% desde '+minPJ+' partidos jugados (25% de los '+fp.length+' partidos totales '+(ctx==='anio'?'de '+rankYear:'del historial')+') y por debajo es proporcional. Tocá PJ, PG, PP, % Vic., FP o Puntuación para ordenar (otro toque invierte el orden). Pasá el cursor por un jugador para ver sus galardones y tocalo para ver su ficha.'
+  if(desc&&anualMap) desc.textContent+=' Año finalizado: el podio queda destacado con 👑 (campeón) y fondo dorado, plateado y bronce.'
   const med=buildMedallero('',ctx==='anio'?rankYear:null)
-  document.getElementById(c.table).innerHTML=rankingTable(ranking,ctx,med,ctx==='anio'?String(rankYear):'históricos')
+  document.getElementById(c.table).innerHTML=rankingTable(ranking,ctx,med,ctx==='anio'?String(rankYear):'históricos',anualMap)
 }
 
-// ===== ELO =====
-// ELO nuevo = ELO anterior + (K × M) × (S − E). Base 1200, K = 32.
-// S = 1 si el equipo ganó, 0 si perdió. E = probabilidad esperada según el ELO promedio de cada equipo.
-// M (margen de puntos): 1–5 → 1,00 · 6–10 → 1,10 · 11–15 → 1,25 · 16 o más → 1,50.
-const ELO_BASE = 1200, ELO_K = 32
-let eloYear = String(new Date().getFullYear())
+// ===== Premios anuales =====
+// Un año está terminado cuando es anterior al año calendario actual.
+function anioCerrado(y){return Number(y)<new Date().getFullYear()}
 
-function eloMargen(diff){
-  if(diff>=16)return 1.5
-  if(diff>=11)return 1.25
-  if(diff>=6)return 1.1
-  return 1
+// Podio del ranking anual Total (todas las sedes), con las mismas reglas de empate que el podio mensual.
+function podioAnual(y){
+  const fp=partidos.filter(p=>p.fecha&&p.fecha.startsWith(String(y)))
+  if(!fp.length)return[]
+  return getPodio(calcRanking(calcStats(fp),fp))
 }
 
-function calcElo(fp){
-  const orden=[...fp].sort((a,b)=>{const f=(a.fecha||'').localeCompare(b.fecha||'');return f!==0?f:(a.id||0)-(b.id||0)})
-  const jug={}
-  const get=n=>{if(!jug[n])jug[n]={name:n,elo:ELO_BASE,jugados:0,ganados:0,perdidos:0,ultimo:null};return jug[n]}
-  orden.forEach(p=>{
-    const A=p.teamA.map(get),B=p.teamB.map(get)
-    const promA=A.reduce((s,x)=>s+x.elo,0)/A.length
-    const promB=B.reduce((s,x)=>s+x.elo,0)/B.length
-    const eA=1/(1+Math.pow(10,(promB-promA)/400))
-    const sA=p.scoreA>p.scoreB?1:0
-    const m=eloMargen(Math.abs(p.scoreA-p.scoreB))
-    const dA=ELO_K*m*(sA-eA)
-    const dB=ELO_K*m*((1-sA)-(1-eA))
-    A.forEach(x=>{x.elo+=dA;x.ultimo=dA;x.jugados++;if(sA===1)x.ganados++;else x.perdidos++})
-    B.forEach(x=>{x.elo+=dB;x.ultimo=dB;x.jugados++;if(sA===0)x.ganados++;else x.perdidos++})
+function premiosAnuales(){
+  return getYears().filter(anioCerrado).sort().reverse()
+    .map(y=>({year:y,podio:podioAnual(y)}))
+    .filter(a=>a.podio.length)
+}
+
+function campeonatosDe(name){
+  return premiosAnuales().filter(a=>a.podio.some(({pos,grupo})=>pos===1&&grupo.some(r=>r.name===name))).map(a=>a.year)
+}
+
+function campeonBanner(name){
+  const ys=campeonatosDe(name)
+  if(!ys.length)return''
+  return`<div class="campeon-wrap">${ys.map(y=>`<div class="campeon-banner"><span class="campeon-emoji">👑</span><div><div class="campeon-titulo">Campeón ${y}</div><div class="campeon-sub">Ranking anual · todas las sedes</div></div></div>`).join('')}</div>`
+}
+
+function anualesHTML(){
+  const lista=premiosAnuales()
+  if(!lista.length){
+    return`<div class="card"><div class="section-title" style="margin-bottom:6px">Premios anuales</div><div style="font-size:13px;color:#64748b">Todavía no terminó ningún año. Cuando termine, acá aparece el podio del ranking anual Total: 👑 campeón, 🥈 segundo y 🥉 tercero.</div></div>`
+  }
+  const chip=n=>`<span style="display:inline-flex;align-items:center;gap:3px;margin-right:8px">${avatarHTML(n,20)}<span style="font-size:13px;font-weight:500">${n}</span></span>`
+  return`<div class="card"><div class="section-title" style="margin-bottom:6px">Premios anuales</div><div style="font-size:12px;color:#64748b;margin-bottom:10px">Podio del ranking anual Total (todas las sedes).</div><div class="anual-grid">${lista.map(({year,podio})=>`<div class="anual-card"><div class="anual-year">${year}</div>${podio.map(({pos,grupo})=>{
+    const cls=pos===1?'oro':pos===2?'plata':'bronce'
+    const icon=pos===1?'👑':pos===2?'🥈':'🥉'
+    const label=pos===1?'Campeón':pos===2?'Segundo':'Tercero'
+    return`<div class="anual-row ${cls}"><div style="font-size:20px;line-height:1.2">${icon}</div><div><div style="font-size:11px;color:#64748b">${label}</div>${grupo.map(r=>chip(r.name)).join('')}</div></div>`
+  }).join('')}</div>`).join('')}</div></div>`
+}
+
+// ===== Rivalidades =====
+// Cuenta solo los partidos en los que los dos jugadores estuvieron en equipos contrarios (2 vs 2 y 3 vs 3).
+function renderRivalidades(){
+  const div=document.getElementById('riv-selectors');if(!div)return
+  const players=getPlayers()
+  const e1=document.getElementById('riv-p1'),e2=document.getElementById('riv-p2')
+  const prev=[e1?e1.value:'',e2?e2.value:'']
+  div.innerHTML=[1,2].map(i=>`<select id="riv-p${i}" onchange="renderRivalidad()"><option value="">Jugador ${i}</option>${players.map(p=>`<option value="${escAttr(p)}"${p===prev[i-1]?' selected':''}>${p}</option>`).join('')}</select>`).join('<span class="riv-vs">vs</span>')
+  renderRivalidad()
+}
+
+window.renderRivalidad=function(){
+  const out=document.getElementById('riv-result')
+  const a=document.getElementById('riv-p1').value
+  const b=document.getElementById('riv-p2').value
+  const msg=t=>{out.innerHTML=`<div class="card"><div class="empty-state">${t}</div></div>`}
+  if(!a||!b){msg('Seleccioná los dos jugadores.');return}
+  if(a===b){msg('Elegí dos jugadores distintos.');return}
+  let tot=0,ga=0,gb=0,dif=0
+  partidos.forEach(p=>{
+    const la=p.teamA.includes(a)?'A':p.teamB.includes(a)?'B':null
+    const lb=p.teamA.includes(b)?'A':p.teamB.includes(b)?'B':null
+    if(!la||!lb||la===lb)return
+    const pa=la==='A'?p.scoreA:p.scoreB
+    const pb=la==='A'?p.scoreB:p.scoreA
+    tot++
+    if(pa>pb)ga++;else gb++
+    dif+=pa-pb
   })
-  return Object.values(jug)
-}
-
-function renderEloYearButtons(){
-  const el=document.getElementById('elo-years');if(!el)return
-  el.innerHTML=getYears().map(y=>`<button class="seg-tab${y===eloYear?' active':''}" onclick="setEloYear('${y}')">${y}</button>`).join('')
-}
-
-window.setEloYear=function(y){eloYear=y;renderElo()}
-
-function calcEloFinal(fp){
-  const rows=calcElo(fp)
-  const umbral=fp.length*FP_PORCENTAJE
-  rows.forEach(r=>{
-    r.fp=umbral<=0?1:Math.min(1,r.jugados/umbral)
-    r.final=r.elo*r.fp
-  })
-  return rows
-}
-
-function renderElo(){
-  renderEloYearButtons()
-  const fp=partidos.filter(p=>p.fecha&&p.fecha.startsWith(eloYear))
-  const rows=calcEloFinal(fp)
-  rows.sort((a,b)=>{
-    if(Math.abs(b.final-a.final)>0.0001)return b.final-a.final
-    if(Math.abs(b.elo-a.elo)>0.0001)return b.elo-a.elo
-    if(b.ganados!==a.ganados)return b.ganados-a.ganados
-    return a.name.localeCompare(b.name)
-  })
-  const minPJ=Math.ceil(fp.length*FP_PORCENTAJE)
-  document.getElementById('elo-title').textContent='Ranking ELO '+eloYear
-  document.getElementById('elo-metrics').innerHTML=`<div class="metric"><div class="metric-label">Partidos</div><div class="metric-value">${fp.length}</div></div><div class="metric"><div class="metric-label">Jugadores</div><div class="metric-value">${rows.length}</div></div><div class="metric"><div class="metric-label">PJ para FP 100%</div><div class="metric-value">${minPJ}</div></div><div class="metric"><div class="metric-label">ELO final líder</div><div class="metric-value">${rows.length?Math.round(rows[0].final):'—'}</div></div>`
-  const desc=document.getElementById('elo-desc')
-  if(desc) desc.textContent='ELO final = ELO × FP. El ELO se calcula partido a partido: ELO nuevo = ELO anterior + (K × M) × (S − E). Todos arrancan el año en '+ELO_BASE+' y K = '+ELO_K+'. S = 1 si el equipo ganó y 0 si perdió. E = probabilidad esperada según el ELO promedio de cada equipo. M según la diferencia de puntos: 1 a 5 → 1,00 · 6 a 10 → 1,10 · 11 a 15 → 1,25 · 16 o más → 1,50. El FP es 100% desde '+minPJ+' partidos jugados (25% de los '+fp.length+' partidos totales de '+eloYear+') y por debajo es proporcional; se aplica al final y no cambia el cálculo partido a partido. Tocá un jugador para ver su ficha.'
-  const tbl=document.getElementById('elo-table')
-  if(!rows.length){tbl.innerHTML='<div class="empty-state">No hay partidos en este año.</div>';return}
-  tbl.innerHTML=`<table><thead><tr><th>#</th><th>Jugador</th><th title="ELO × FP">ELO final</th><th title="ELO calculado partido a partido, antes de aplicar el FP">ELO</th><th title="Diferencia del ELO contra 1200, antes del FP">Dif.</th><th title="Factor de presencia">FP</th><th>PJ</th><th>PG</th><th>PP</th><th>% Vic.</th><th title="Variación del ELO en el último partido">Último</th></tr></thead><tbody>${rows.map((r,i)=>{
-    const m=i===0?'🥇':i===1?'🥈':i===2?'🥉':`<span style="color:#64748b">${i+1}</span>`
-    const dif=Math.round(r.elo)-ELO_BASE
-    const difTxt=dif>0?'+'+dif:String(dif)
-    const difColor=dif>0?'#3B6D11':dif<0?'#A32D2D':'#64748b'
-    const ult=r.ultimo===null?'—':(r.ultimo>=0?'+':'-')+Math.abs(r.ultimo).toFixed(1)
-    const ultColor=r.ultimo===null?'#64748b':r.ultimo>=0?'#3B6D11':'#A32D2D'
-    const wr=r.jugados>0?(r.ganados/r.jugados*100).toFixed(0):'0'
-    return`<tr><td>${m}</td><td><div class="player-row player-link" data-name="${escAttr(r.name)}" onclick="verJugador(this.dataset.name)">${avatarHTML(r.name)}${r.name}</div></td><td><strong>${Math.round(r.final)}</strong></td><td>${Math.round(r.elo)}</td><td style="color:${difColor}">${difTxt}</td><td>${(r.fp*100).toFixed(0)}%</td><td>${r.jugados}</td><td>${r.ganados}</td><td>${r.perdidos}</td><td>${wr}%</td><td style="color:${ultColor}">${ult}</td></tr>`
-  }).join('')}</tbody></table>`
+  if(!tot){msg('Estos dos jugadores nunca se enfrentaron.');return}
+  // Gana la rivalidad quien tiene más partidos ganados; si empatan, la diferencia de puntos.
+  let ganador=null
+  if(ga!==gb)ganador=ga>gb?a:b
+  else if(dif!==0)ganador=dif>0?a:b
+  const fmt=n=>n>0?'+'+n:n<0?'-'+Math.abs(n):'0'
+  const col=n=>n>0?'#3B6D11':n<0?'#A32D2D':'#64748b'
+  const lado=n=>`<div class="riv-side"><div class="riv-crown">${ganador===n?'👑':''}</div>${avatarHTML(n,56)}<div class="riv-name">${n}</div></div>`
+  out.innerHTML=`<div class="card riv-card">
+    <div class="riv-grid">${lado(a)}<div class="riv-mid"><div class="riv-label">Partidos</div><div class="riv-big">${tot}</div></div>${lado(b)}</div>
+    <div class="riv-grid riv-row"><div class="riv-val">${ga}</div><div class="riv-label">Ganados</div><div class="riv-val">${gb}</div></div>
+    <div class="riv-grid riv-row"><div class="riv-val" style="color:${col(dif)}">${fmt(dif)}</div><div class="riv-label">Dif. de puntos</div><div class="riv-val" style="color:${col(-dif)}">${fmt(-dif)}</div></div>
+  </div>
+  <div style="text-align:center;font-size:12px;color:#64748b">${ganador?'👑 Gana la rivalidad quien tiene más partidos ganados; si empatan, la diferencia de puntos.':'Rivalidad empatada en partidos ganados y en diferencia de puntos.'}</div>`
 }
 
 function getMonths(fp){const m=new Set();(fp||partidos).forEach(p=>{if(p.fecha)m.add(p.fecha.substring(0,7))});return[...m].sort().reverse()}
@@ -522,7 +538,7 @@ function titulosHTML(stats){
 function buildMedallero(sede,year){
   const months=getMonths().filter(m=>!year||m.startsWith(String(year)))
   const med={}
-  const blank=()=>({corona:0,copaplata:0,copabronze:0,oro2:0,plata2:0,bronce2:0,oro3:0,plata3:0,bronce3:0,cabra:0,abono:0,aprendiz:0})
+  const blank=()=>({corona:0,copaplata:0,copabronze:0,oro2:0,plata2:0,bronce2:0,oro3:0,plata3:0,bronce3:0,cabra:0,abono:0,aprendiz:0,anual:[]})
   months.forEach(mes=>{
     const fp=filterBySede(partidos.filter(p=>p.fecha&&p.fecha.startsWith(mes)),sede)
     if(!fp.length)return
@@ -534,6 +550,10 @@ function buildMedallero(sede,year){
     cabra.forEach(n=>{if(!med[n])med[n]=blank();med[n].cabra++})
     abono.forEach(n=>{if(!med[n])med[n]=blank();med[n].abono++})
     aprendiz.forEach(n=>{if(!med[n])med[n]=blank();med[n].aprendiz++})
+  })
+  premiosAnuales().forEach(a=>{
+    if(year&&String(a.year)!==String(year))return
+    a.podio.forEach(({pos,grupo})=>grupo.forEach(r=>{if(!med[r.name])med[r.name]=blank();med[r.name].anual.push({year:a.year,pos})}))
   })
   return med
 }
@@ -547,17 +567,21 @@ function renderGanadores(){
   const med=buildMedallero(sede)
   const players=Object.keys(med).sort((a,b)=>{
     const ma=med[a],mb=med[b]
+    const cnt=m=>[1,2,3].map(q=>m.anual.filter(x=>x.pos===q).length)
+    const ca=cnt(ma),cb=cnt(mb)
+    for(let i=0;i<3;i++){if(cb[i]!==ca[i])return cb[i]-ca[i]}
     if(mb.corona!==ma.corona)return mb.corona-ma.corona
     if(mb.copaplata!==ma.copaplata)return mb.copaplata-ma.copaplata
     if(mb.copabronze!==ma.copabronze)return mb.copabronze-ma.copabronze
     return(mb.oro2+mb.oro3)-(ma.oro2+ma.oro3)
   })
-  let html=''
+  let html=anualesHTML()
   if(players.length){
     html+=`<div class="card"><div class="section-title" style="margin-bottom:6px">Medallero histórico</div><div style="font-size:12px;color:#64748b;margin-bottom:10px">👑🏅🎖️ = podio total &nbsp;|&nbsp; 🥇🥈🥉 = podio 2v2 y 3v3</div><div class="medallero-grid">`
     players.forEach(name=>{
       const m=med[name]
       const totSyms=[],modSyms=[],premios=[]
+      const anSyms=m.anual.slice().sort((a,b)=>b.year-a.year).map(a=>({1:'👑',2:'🥈',3:'🥉'})[a.pos]+' '+a.year)
       for(let i=0;i<m.corona;i++)totSyms.push('👑')
       for(let i=0;i<m.copaplata;i++)totSyms.push('🏅')
       for(let i=0;i<m.copabronze;i++)totSyms.push('🎖️')
@@ -570,7 +594,7 @@ function renderGanadores(){
       if(m.cabra)premios.push(`🐐×${m.cabra}`)
       if(m.abono)premios.push(`📅×${m.abono}`)
       if(m.aprendiz)premios.push(`📚×${m.aprendiz}`)
-      html+=`<div class="medallero-card">${avatarHTML(name,36)}<div class="medallero-name">${name}</div>${totSyms.length?`<div style="font-size:11px;color:#64748b">Total</div><div class="medallero-medals">${totSyms.join('')}</div>`:''} ${modSyms.length?`<div style="font-size:11px;color:#64748b">2v2/3v3</div><div class="medallero-medals">${modSyms.join('')}</div>`:''} ${premios.length?`<div style="margin-top:3px">${premios.map(p=>`<span class="premio-pill">${p}</span>`).join('')}</div>`:''}</div>`
+      html+=`<div class="medallero-card">${avatarHTML(name,36)}<div class="medallero-name">${name}</div>${anSyms.length?`<div style="font-size:11px;color:#64748b">Anual</div><div class="medallero-medals" style="font-size:15px">${anSyms.join(' ')}</div>`:''}${totSyms.length?`<div style="font-size:11px;color:#64748b">Total</div><div class="medallero-medals">${totSyms.join('')}</div>`:''} ${modSyms.length?`<div style="font-size:11px;color:#64748b">2v2/3v3</div><div class="medallero-medals">${modSyms.join('')}</div>`:''} ${premios.length?`<div style="margin-top:3px">${premios.map(p=>`<span class="premio-pill">${p}</span>`).join('')}</div>`:''}</div>`
     })
     html+=`</div></div>`
   }
@@ -659,7 +683,7 @@ window.renderJugador=function(){
   const titPills=[];if(lg.cabra)titPills.push(`🐐×${lg.cabra}`);if(lg.abono)titPills.push(`📅×${lg.abono}`);if(lg.aprendiz)titPills.push(`📚×${lg.aprendiz}`)
   const allPills=[...totPills,...modPills,...titPills]
   div.innerHTML=`
-    <div class="card" style="border-left:3px solid ${c.text}">
+    ${campeonBanner(name)}<div class="card" style="border-left:3px solid ${c.text}">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:${allPills.length?'10px':'0'}">${avatarHTML(name,40)}<div><div style="font-size:16px;font-weight:500">${name}</div><div style="font-size:12px;color:#64748b">${st.jugados} partidos jugados</div></div></div>
       ${allPills.length?`<div style="display:flex;flex-wrap:wrap;gap:5px">${allPills.map(s=>`<span style="font-size:13px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:20px;padding:3px 10px">${s}</span>`).join('')}</div>`:''}
     </div>
