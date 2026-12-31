@@ -109,6 +109,39 @@ tr.row-lose:hover td{background:#fee2e2}
 .seg-sep{width:1px;height:22px;background:#cbd5e1}
 .seg-sep:first-child{display:none}
 .player-link{cursor:pointer}
+tr.row-oro td{background:#fdf0b5}
+tr.row-oro:hover td{background:#fbe892}
+tr.row-plata td{background:#e6e9ee}
+tr.row-plata:hover td{background:#d9dde4}
+tr.row-bronce td{background:#f3dcc3}
+tr.row-bronce:hover td{background:#ecccaa}
+tr.row-oro td:first-child{box-shadow:inset 4px 0 0 #d4a017}
+tr.row-plata td:first-child{box-shadow:inset 4px 0 0 #9aa4b2}
+tr.row-bronce td:first-child{box-shadow:inset 4px 0 0 #b87333}
+.riv-card{padding:1.25rem}
+.riv-grid{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;text-align:center}
+.riv-side{display:flex;flex-direction:column;align-items:center;gap:6px}
+.riv-side .avatar{margin-right:0;font-size:16px}
+.riv-crown{height:34px;font-size:28px;line-height:34px}
+.riv-name{font-size:16px;font-weight:600;color:#1e293b;word-break:break-word}
+.riv-mid{min-width:110px}
+.riv-big{font-size:34px;font-weight:600;color:#0C447C;line-height:1}
+.riv-label{font-size:12px;color:#64748b}
+.riv-row{margin-top:14px;padding-top:14px;border-top:1px solid #f1f5f9}
+.riv-val{font-size:26px;font-weight:600;color:#1e293b}
+.riv-vs{align-self:center;color:#64748b;font-size:13px;padding:0 4px}
+.campeon-wrap{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.campeon-banner{display:flex;align-items:center;gap:12px;padding:12px 20px;border-radius:12px;background:linear-gradient(135deg,#fff3b0,#f6d365);border:1px solid #d4a017;box-shadow:0 1px 3px rgba(212,160,23,.35)}
+.campeon-emoji{font-size:34px;line-height:1}
+.campeon-titulo{font-size:18px;font-weight:600;color:#5c4400}
+.campeon-sub{font-size:11px;color:#7a5c00}
+.anual-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.anual-card{border:1px solid #e2e8f0;border-radius:12px;overflow:hidden}
+.anual-year{background:#0C447C;color:#fff;padding:8px 14px;font-weight:500}
+.anual-row{display:flex;gap:10px;align-items:flex-start;padding:8px 14px;font-size:13px}
+.anual-row.oro{background:#fdf0b5}
+.anual-row.plata{background:#e6e9ee}
+.anual-row.bronce{background:#f3dcc3}
 .player-link:hover{color:#0C447C;text-decoration:underline}
 th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
 th.sortable:hover{color:#0C447C}
@@ -139,13 +172,13 @@ th.sorted{color:#0C447C}
       <button class="tab active" data-tab="cargar" onclick="showTab('cargar')">+ Cargar</button>
       <button class="tab" data-tab="ranking" onclick="showTab('ranking')">Ranking</button>
       <button class="tab" data-tab="historico" onclick="showTab('historico')">Ranking histórico</button>
-      <button class="tab" data-tab="elo" onclick="showTab('elo')">ELO</button>
       <button class="tab" data-tab="mensual" onclick="showTab('mensual')">Mensual</button>
       <button class="tab" data-tab="ganadores" onclick="showTab('ganadores')">Ganadores</button>
       <button class="tab" data-tab="sedes" onclick="showTab('sedes')">Sedes</button>
       <button class="tab" data-tab="historial" onclick="showTab('historial')">Historial</button>
       <button class="tab" data-tab="jugadores" onclick="showTab('jugadores')">Por jugador</button>
       <button class="tab" data-tab="parejas" onclick="showTab('parejas')">Por pareja</button>
+      <button class="tab" data-tab="rivalidades" onclick="showTab('rivalidades')">Rivalidades</button>
     </div>
 
     <div id="sec-cargar" class="section active">
@@ -195,12 +228,6 @@ th.sorted{color:#0C447C}
       <div class="card"><div class="section-title" id="hrank-table-title">Ranking histórico</div><p id="hrank-desc" style="font-size:12px;color:#64748b;margin-bottom:10px"></p><div class="table-wrap" id="hgen-ranking-table"></div></div>
     </div>
 
-    <div id="sec-elo" class="section">
-      <div class="seg-row"><div class="seg-tabs" id="elo-years"></div></div>
-      <div class="metric-grid" id="elo-metrics"></div>
-      <div class="card"><div class="section-title" id="elo-title">Ranking ELO</div><p id="elo-desc" style="font-size:12px;color:#64748b;margin-bottom:10px"></p><div class="table-wrap" id="elo-table"></div></div>
-    </div>
-
     <div id="sec-mensual" class="section">
       <div class="filter-row">
         <div class="form-group"><label>Mes</label><select id="mes-select" onchange="renderMensual()" style="margin-top:4px;width:160px"></select></div>
@@ -243,6 +270,15 @@ th.sorted{color:#0C447C}
         <button class="btn btn-primary" onclick="buscarPareja()">Ver estadísticas</button>
       </div>
       <div id="pareja-stats"></div>
+    </div>
+
+    <div id="sec-rivalidades" class="section">
+      <div class="card">
+        <div class="section-title">Rivalidades</div>
+        <p style="font-size:12px;color:#64748b;margin-bottom:10px">Elegí dos jugadores. Se cuentan los partidos en los que estuvieron en equipos contrarios (2 vs 2 y 3 vs 3) de todo el historial.</p>
+        <div id="riv-selectors" class="pair-selector"></div>
+      </div>
+      <div id="riv-result"></div>
     </div>
   </div>
 </div>
