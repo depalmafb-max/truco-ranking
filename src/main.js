@@ -10,8 +10,8 @@ let rankSeg = {anio:'total', historico:'total'}
 let sortState = {anio:{key:'score',dir:'desc'}, historico:{key:'score',dir:'desc'}}
 let rankYear = String(new Date().getFullYear())
 const RK = {
-  anio:{sede:'rank-sede',metrics:'gen-metrics',title:'rank-table-title',desc:'rank-desc',table:'gen-ranking-table'},
-  historico:{sede:'hrank-sede',metrics:'hgen-metrics',title:'hrank-table-title',desc:'hrank-desc',table:'hgen-ranking-table'}
+  anio:{metrics:'gen-metrics',title:'rank-table-title',desc:'rank-desc',table:'gen-ranking-table'},
+  historico:{metrics:'hgen-metrics',title:'hrank-table-title',desc:'hrank-desc',table:'hgen-ranking-table'}
 }
 let unsubPartidos = null, unsubSedes = null
 
@@ -36,7 +36,7 @@ function setOnline(v){document.getElementById('conn-dot').className='conn-dot'+(
 function populateSedeSelects(){
   const allOpts='<option value="">Todas</option>'+sedes.map(s=>`<option value="${s.nombre}">${s.nombre}</option>`).join('')
   const pickOpts=sedes.length?sedes.map(s=>`<option value="${s.nombre}">${s.nombre}</option>`).join(''):'<option value="">Sin sedes</option>'
-  ;['rank-sede','men-sede','gan-sede','hist-sede','jug-sede','hrank-sede'].forEach(id=>{
+  ;['men-sede','gan-sede','hist-sede','jug-sede'].forEach(id=>{
     const el=document.getElementById(id);if(!el)return
     const prev=el.value;el.innerHTML=allOpts;if(prev)el.value=prev
   })
@@ -298,12 +298,9 @@ window.sortRanking=function(ctx,key){
   renderRanking(ctx)
 }
 
-window.verJugador=function(name,ctx){
-  const cfg=ctx==='elo'?null:(RK[ctx]||RK.anio)
-  const sedeEl=cfg?document.getElementById(cfg.sede):null
-  const sedeRank=sedeEl?sedeEl.value:''
+window.verJugador=function(name){
   showTab('jugadores')
-  document.getElementById('jug-sede').value=sedeRank
+  document.getElementById('jug-sede').value=''
   document.getElementById('jugador-select').value=name
   renderJugador()
   window.scrollTo({top:0,behavior:'smooth'})
@@ -364,8 +361,7 @@ window.setRankSeg=function(ctx,val){
 function renderRanking(ctx){
   ctx=ctx||'anio'
   const c=RK[ctx]
-  const sede=document.getElementById(c.sede).value
-  let fp=filterBySede(partidos,sede)
+  let fp=partidos
   if(ctx==='anio'){
     renderYearButtons()
     fp=fp.filter(p=>p.fecha&&p.fecha.startsWith(rankYear))
@@ -379,7 +375,7 @@ function renderRanking(ctx){
   document.getElementById(c.metrics).innerHTML=`<div class="metric"><div class="metric-label">Partidos</div><div class="metric-value">${fp.length}</div></div><div class="metric"><div class="metric-label">Jugadores</div><div class="metric-value">${players.length}</div></div><div class="metric"><div class="metric-label">PJ para FP 100%</div><div class="metric-value">${minPJ}</div></div>`
   const desc=document.getElementById(c.desc)
   if(desc) desc.textContent='Puntuación = (PG/PJ) × FP. El FP es 100% desde '+minPJ+' partidos jugados (25% de los '+fp.length+' partidos totales '+(ctx==='anio'?'de '+rankYear:'del historial')+') y por debajo es proporcional. Tocá PJ, PG, PP, % Vic., FP o Puntuación para ordenar (otro toque invierte el orden). Pasá el cursor por un jugador para ver sus galardones y tocalo para ver su ficha.'
-  const med=buildMedallero(sede,ctx==='anio'?rankYear:null)
+  const med=buildMedallero('',ctx==='anio'?rankYear:null)
   document.getElementById(c.table).innerHTML=rankingTable(ranking,ctx,med,ctx==='anio'?String(rankYear):'históricos')
 }
 
@@ -423,18 +419,34 @@ function renderEloYearButtons(){
 
 window.setEloYear=function(y){eloYear=y;renderElo()}
 
+function calcEloFinal(fp){
+  const rows=calcElo(fp)
+  const umbral=fp.length*FP_PORCENTAJE
+  rows.forEach(r=>{
+    r.fp=umbral<=0?1:Math.min(1,r.jugados/umbral)
+    r.final=r.elo*r.fp
+  })
+  return rows
+}
+
 function renderElo(){
   renderEloYearButtons()
   const fp=partidos.filter(p=>p.fecha&&p.fecha.startsWith(eloYear))
-  const rows=calcElo(fp)
-  rows.sort((a,b)=>{if(Math.abs(b.elo-a.elo)>0.0001)return b.elo-a.elo;if(b.ganados!==a.ganados)return b.ganados-a.ganados;return a.name.localeCompare(b.name)})
+  const rows=calcEloFinal(fp)
+  rows.sort((a,b)=>{
+    if(Math.abs(b.final-a.final)>0.0001)return b.final-a.final
+    if(Math.abs(b.elo-a.elo)>0.0001)return b.elo-a.elo
+    if(b.ganados!==a.ganados)return b.ganados-a.ganados
+    return a.name.localeCompare(b.name)
+  })
+  const minPJ=Math.ceil(fp.length*FP_PORCENTAJE)
   document.getElementById('elo-title').textContent='Ranking ELO '+eloYear
-  document.getElementById('elo-metrics').innerHTML=`<div class="metric"><div class="metric-label">Partidos</div><div class="metric-value">${fp.length}</div></div><div class="metric"><div class="metric-label">Jugadores</div><div class="metric-value">${rows.length}</div></div><div class="metric"><div class="metric-label">ELO líder</div><div class="metric-value">${rows.length?Math.round(rows[0].elo):'—'}</div></div>`
+  document.getElementById('elo-metrics').innerHTML=`<div class="metric"><div class="metric-label">Partidos</div><div class="metric-value">${fp.length}</div></div><div class="metric"><div class="metric-label">Jugadores</div><div class="metric-value">${rows.length}</div></div><div class="metric"><div class="metric-label">PJ para FP 100%</div><div class="metric-value">${minPJ}</div></div><div class="metric"><div class="metric-label">ELO final líder</div><div class="metric-value">${rows.length?Math.round(rows[0].final):'—'}</div></div>`
   const desc=document.getElementById('elo-desc')
-  if(desc) desc.textContent='ELO nuevo = ELO anterior + (K × M) × (S − E). Todos arrancan el año en '+ELO_BASE+' y K = '+ELO_K+'. S = 1 si el equipo ganó y 0 si perdió. E = probabilidad esperada según el ELO promedio de cada equipo. M según la diferencia de puntos: 1 a 5 → 1,00 · 6 a 10 → 1,10 · 11 a 15 → 1,25 · 16 o más → 1,50. Los partidos se procesan en orden de fecha y todos los jugadores de un equipo suman o restan lo mismo. Tocá un jugador para ver su ficha.'
+  if(desc) desc.textContent='ELO final = ELO × FP. El ELO se calcula partido a partido: ELO nuevo = ELO anterior + (K × M) × (S − E). Todos arrancan el año en '+ELO_BASE+' y K = '+ELO_K+'. S = 1 si el equipo ganó y 0 si perdió. E = probabilidad esperada según el ELO promedio de cada equipo. M según la diferencia de puntos: 1 a 5 → 1,00 · 6 a 10 → 1,10 · 11 a 15 → 1,25 · 16 o más → 1,50. El FP es 100% desde '+minPJ+' partidos jugados (25% de los '+fp.length+' partidos totales de '+eloYear+') y por debajo es proporcional; se aplica al final y no cambia el cálculo partido a partido. Tocá un jugador para ver su ficha.'
   const tbl=document.getElementById('elo-table')
   if(!rows.length){tbl.innerHTML='<div class="empty-state">No hay partidos en este año.</div>';return}
-  tbl.innerHTML=`<table><thead><tr><th>#</th><th>Jugador</th><th>ELO</th><th title="Diferencia contra el ELO base">Dif.</th><th>PJ</th><th>PG</th><th>PP</th><th>% Vic.</th><th title="Variación en el último partido">Último</th></tr></thead><tbody>${rows.map((r,i)=>{
+  tbl.innerHTML=`<table><thead><tr><th>#</th><th>Jugador</th><th title="ELO × FP">ELO final</th><th title="ELO calculado partido a partido, antes de aplicar el FP">ELO</th><th title="Diferencia del ELO contra 1200, antes del FP">Dif.</th><th title="Factor de presencia">FP</th><th>PJ</th><th>PG</th><th>PP</th><th>% Vic.</th><th title="Variación del ELO en el último partido">Último</th></tr></thead><tbody>${rows.map((r,i)=>{
     const m=i===0?'🥇':i===1?'🥈':i===2?'🥉':`<span style="color:#64748b">${i+1}</span>`
     const dif=Math.round(r.elo)-ELO_BASE
     const difTxt=dif>0?'+'+dif:String(dif)
@@ -442,7 +454,7 @@ function renderElo(){
     const ult=r.ultimo===null?'—':(r.ultimo>=0?'+':'-')+Math.abs(r.ultimo).toFixed(1)
     const ultColor=r.ultimo===null?'#64748b':r.ultimo>=0?'#3B6D11':'#A32D2D'
     const wr=r.jugados>0?(r.ganados/r.jugados*100).toFixed(0):'0'
-    return`<tr><td>${m}</td><td><div class="player-row player-link" data-name="${escAttr(r.name)}" data-ctx="elo" onclick="verJugador(this.dataset.name,this.dataset.ctx)">${avatarHTML(r.name)}${r.name}</div></td><td><strong>${Math.round(r.elo)}</strong></td><td style="color:${difColor}">${difTxt}</td><td>${r.jugados}</td><td>${r.ganados}</td><td>${r.perdidos}</td><td>${wr}%</td><td style="color:${ultColor}">${ult}</td></tr>`
+    return`<tr><td>${m}</td><td><div class="player-row player-link" data-name="${escAttr(r.name)}" onclick="verJugador(this.dataset.name)">${avatarHTML(r.name)}${r.name}</div></td><td><strong>${Math.round(r.final)}</strong></td><td>${Math.round(r.elo)}</td><td style="color:${difColor}">${difTxt}</td><td>${(r.fp*100).toFixed(0)}%</td><td>${r.jugados}</td><td>${r.ganados}</td><td>${r.perdidos}</td><td>${wr}%</td><td style="color:${ultColor}">${ult}</td></tr>`
   }).join('')}</tbody></table>`
 }
 
